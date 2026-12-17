@@ -37,13 +37,15 @@ system() {
     # can't drift), gcc/curl for mise; mpv-libs (libmpv.so.2, the embedded
     # player); pactl and bluetoothctl for the audio menu; X, compositor and
     # xauth/xinit/setpriv for session/start-x; wol and flatpak for the /media
-    # launchers; nmtui for network setup from the Terminal; dnf5 automatic updates.
+    # launchers; nmtui for network setup from the Terminal; dnf5 automatic updates;
+    # podman and its init (catatonit) for the claw user's OpenClaw gateway.
     dnf install -y \
         gcc git-core make pkgconf-pkg-config curl \
         'pkgconfig(mpv)' 'pkgconfig(sdl3)' \
         mpv-libs pulseaudio-utils bluez \
         xorg-x11-server-Xorg xorg-x11-drv-libinput xorg-x11-xinit xorg-x11-xauth xrdb xprop picom \
-        wol flatpak firefox NetworkManager-tui dnf5-plugin-automatic
+        wol flatpak firefox NetworkManager-tui dnf5-plugin-automatic \
+        podman catatonit
     # Ghostty (Terminal launcher) isn't in Fedora; the Copr its docs point to.
     dnf copr enable -y scottames/ghostty
     dnf install -y ghostty
@@ -75,6 +77,35 @@ system() {
     echo "== automatic updates (apply all, never reboot)"
     printf '[commands]\napply_updates = yes\nupgrade_type = default\nreboot = never\n' > /etc/dnf/automatic.conf
     systemctl enable --now dnf5-automatic.timer
+
+    echo "== openclaw (rootless Podman as claw, reachable only through tailscale serve)"
+    id claw >/dev/null 2>&1 || useradd -m -s /sbin/nologin claw
+    claw_uid=$(id -u claw)
+    grep -q '^claw:' /etc/subuid /etc/subgid || { echo "claw has no subuid/subgid range" >&2; exit 1; }
+    loginctl enable-linger claw
+    # Keeps the gateway from starving the TV.
+    install -d /etc/systemd/system/user-$claw_uid.slice.d
+    printf '[Slice]\nCPUWeight=20\nIOWeight=20\nMemoryHigh=2G\nMemoryMax=2560M\n' > /etc/systemd/system/user-$claw_uid.slice.d/50-limits.conf
+    systemctl daemon-reload
+    # Origins and trusted proxies for tailscale serve: Podman's pasta shows the
+    # proxy to the container as the host's LAN address, hence the private ranges.
+    tailnet_name=$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
+    install -d -m 700 -o claw -g claw ~claw/.openclaw
+    [[ -e ~claw/.openclaw/openclaw.json ]] || jq -n --arg origin "https://$tailnet_name" \
+        '{gateway: {mode: "local", trustedProxies: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
+          controlUi: {allowedOrigins: [$origin, "http://127.0.0.1:18789"]}}}' \
+        | install -m 600 -o claw -g claw /dev/stdin ~claw/.openclaw/openclaw.json
+    [[ -e ~claw/.openclaw/.env ]] || echo "OPENCLAW_GATEWAY_TOKEN=$(openssl rand -hex 32)" \
+        | install -m 600 -o claw -g claw /dev/stdin ~claw/.openclaw/.env
+    # Rootless Quadlets in /etc: root-writable, so claw can't alter its own unit.
+    install -d /etc/containers/systemd/users/$claw_uid
+    install -m 644 "$repo_dir/claw/openclaw.container" /etc/containers/systemd/users/$claw_uid/openclaw.container
+    claw_env="XDG_RUNTIME_DIR=/run/user/$claw_uid"
+    runuser -u claw -- env "$claw_env" podman pull ghcr.io/openclaw/openclaw:latest-browser
+    systemctl --user -M claw@ daemon-reload
+    systemctl --user -M claw@ start openclaw.service
+    systemctl --user -M claw@ enable --now podman-auto-update.timer
+    tailscale serve --bg --https=443 http://127.0.0.1:18789
 
     echo "== session unit (a copy: SELinux rejects units labelled user_home_t)"
     install -m 644 "$repo_dir/session/tmc-session.service" /etc/systemd/system/tmc-session.service
@@ -143,6 +174,7 @@ system() {
     check "sshd active" 'systemctl is-active -q sshd'
     check "port 22 listening" "ss -tlnH | grep -q ':22 '"
     check "linger tv" 'loginctl show-user tv -p Linger | grep -q =yes'
+    check "openclaw active" 'systemctl --user -M claw@ is-active -q openclaw'
     check "pitchfork (Paseo) active" 'systemctl --user -M tv@ is-active -q pitchfork'
     check "tmc-session enabled" '[[ $(systemctl is-enabled tmc-session.service) == enabled ]]'
     check "default target graphical" '[[ $(systemctl get-default) == graphical.target ]]'

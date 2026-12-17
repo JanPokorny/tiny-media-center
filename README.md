@@ -45,6 +45,26 @@ and `tv`'s config symlinked from the repo (WirePlumber, the
 [session/media](session/media) launchers into `/media`, the Steam library
 watcher). It never reboots or restarts the session: reboot afterwards.
 
+### OpenClaw
+
+`./setup.sh system` also runs an [OpenClaw](https://github.com/openclaw/openclaw)
+gateway as rootless Podman under a separate `claw` user
+([claw/openclaw.container](claw/openclaw.container), capped by a user-slice
+drop-in so it can't starve the TV). It listens on loopback only and is
+published to the tailnet with `tailscale serve` (`https://tv.<tailnet>.ts.net`).
+Run its CLI inside the container:
+
+```sh
+oc() { sudo -u claw XDG_RUNTIME_DIR=/run/user/$(id -u claw) podman exec -it openclaw openclaw "$@"; }
+oc onboard                  # model auth and first setup
+oc qr --remote              # pair the phone app (scan with the OpenClaw app)
+oc security audit --deep
+```
+
+The gateway token is in `~claw/.openclaw/.env`. That directory holds all
+secrets and state (auth, sessions, workspace) and is not in git: back it up
+elsewhere.
+
 ## configure
 
 Optional, at `~/.config/tiny-media-center/config.toml`: OpenSubtitles
