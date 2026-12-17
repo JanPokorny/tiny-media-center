@@ -83,6 +83,7 @@ system() {
     claw_uid=$(id -u claw)
     grep -q '^claw:' /etc/subuid /etc/subgid || { echo "claw has no subuid/subgid range" >&2; exit 1; }
     loginctl enable-linger claw
+    systemctl start user@$claw_uid.service
     # Keeps the gateway from starving the TV.
     install -d /etc/systemd/system/user-$claw_uid.slice.d
     printf '[Slice]\nCPUWeight=20\nIOWeight=20\nMemoryHigh=2G\nMemoryMax=2560M\n' > /etc/systemd/system/user-$claw_uid.slice.d/50-limits.conf
