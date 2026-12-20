@@ -205,7 +205,9 @@ user() {
     done
 
     echo "== firefox: no client-side window buttons (tmc has no minimize/maximize)"
-    for p in "$HOME"/.mozilla/firefox/*.default*; do
+    # Newer Firefox profiles live under ~/.config/mozilla.
+    for p in "$HOME"/.mozilla/firefox/*.default* "$cfg"/mozilla/firefox/*.default*; do
+        [[ -d $p ]] || continue
         grep -qs browser.tabs.inTitlebar "$p/user.js" || echo 'user_pref("browser.tabs.inTitlebar", 0);' >> "$p/user.js"
     done
 
