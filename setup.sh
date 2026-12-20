@@ -230,7 +230,7 @@ user() {
     echo "done. If mise isn't activated in your shell yet, see"
     echo "https://mise.jdx.dev/getting-started.html (e.g. for bash:"
     echo "  echo 'eval \"\$(~/.local/bin/mise activate bash)\"' >> ~/.bashrc"
-    echo "), then build with: mise run build"
+    echo "), then build with: cargo build --release"
 }
 
 case ${1:-all} in
