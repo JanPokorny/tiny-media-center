@@ -87,9 +87,10 @@ system() {
     # Drop-in from an earlier one-off fix; the repo unit now has the same ExecStart.
     rm -rf /etc/systemd/system/tmc-session.service.d
     systemctl daemon-reload
+    # gdm first: it holds the display-manager.service alias tmc-session claims.
+    if systemctl cat gdm.service >/dev/null 2>&1; then systemctl disable gdm.service; fi
     systemctl enable tmc-session.service
     systemctl set-default graphical.target
-    systemctl cat gdm.service >/dev/null 2>&1 && systemctl disable gdm.service
 
     # Not removable on a Workstation without taking others along, so they stay:
     # gnome-keyring (NetworkManager-vpnc-gnome; its D-Bus activation is blocked
