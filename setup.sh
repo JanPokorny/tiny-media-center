@@ -58,7 +58,7 @@ system() {
         dnf install -y "$pkg" || echo "warning: $pkg is not available (it needs RPM Fusion, https://rpmfusion.org/Configuration)" >&2
     done
     # Fedora's autoremove would otherwise take pactl (pulled in as a dependency elsewhere).
-    dnf mark user pulseaudio-utils
+    dnf mark user -y pulseaudio-utils
 
     # Fedora 44 still ships 7.2; the Fedora kernel team's vanilla Copr has 7.3.
     # Remove this block once Fedora's own kernel is 7.3+ (then `dnf copr disable`).
