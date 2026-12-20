@@ -1,3 +1,9 @@
-! 1.5x scaling for TV viewing (1080p at couch distance)
+! 1.5x scaling for TV viewing (1080p at couch distance), doubled on 4K.
+! xrdb runs this through cpp with HEIGHT (screen height) defined.
+#if HEIGHT >= 2160
+Xft.dpi: 288
+Xcursor.size: 72
+#else
 Xft.dpi: 144
 Xcursor.size: 36
+#endif
