@@ -144,7 +144,7 @@ fn main() {
     let (w, h) = window.size();
     let layer_flags = ImageFlags::FLIP_Y | ImageFlags::PREMULTIPLIED;
     let mut menu_layer = canvas.create_image_empty(w as usize, h as usize, PixelFormat::Rgba8, layer_flags).unwrap();
-    let mut background = Background::new(w as f32, h as f32);
+    let mut background = Background::new(w as f32 * 1080.0 / h as f32, 1080.0);
     let mut scroll_buffer = 0.0_f32;
     let mut gamepads = vec![];
     let mut event_pump = sdl.event_pump().unwrap();
@@ -224,7 +224,9 @@ fn main() {
         let dt = last_frame.elapsed().as_secs_f32();
         last_frame = Instant::now();
         let (w, h) = window.size();
-        let (wf, hf) = (w as f32, h as f32);
+        // Laid out for 1080p: the canvas is scaled so hf is always 1080.
+        let s = h as f32 / 1080.0;
+        let (wf, hf) = (w as f32 / s, 1080.0);
         if canvas.image_size(menu_layer).ok() != Some((w as usize, h as usize)) {
             canvas.delete_image(menu_layer);
             menu_layer = canvas.create_image_empty(w as usize, h as usize, PixelFormat::Rgba8, layer_flags).unwrap();
@@ -242,6 +244,8 @@ fn main() {
                 app.autosave_position();
                 app.player.render(w as i32, h as i32);
                 canvas.set_size(w, h, 1.0);
+                canvas.reset_transform();
+                canvas.scale(s, s);
                 // Audio files render no video: gray "now playing" in the
                 // corner, the album above the file name centered in white.
                 let audio = app.now_playing();
@@ -287,6 +291,8 @@ fn main() {
             app.player.render(w as i32, h as i32);
         }
         canvas.set_size(w, h, 1.0);
+        canvas.reset_transform();
+        canvas.scale(s, s);
         if !paused {
             canvas.clear_rect(0, 0, w, h, color(BACKGROUND_COLOR, 1.0));
         }

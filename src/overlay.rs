@@ -302,7 +302,7 @@ impl Overlay {
         if self.shown && cards == self.cards {
             return;
         }
-        let u = FONT_SIZE * 0.4;
+        let u = FONT_SIZE * 0.4 * main.size().1 as f32 / 1080.0;
         let (w, h) = ((26.0 * u) as u32, (cards.iter().map(Card::height).sum::<f32>() * u).ceil() as u32);
         let _ = self.window.set_size(w, h);
         let x = main.size().0 as i32 - w as i32 - u as i32;

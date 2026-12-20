@@ -166,7 +166,8 @@ impl<A> Menu<A> {
         let header_h = line_h * 1.2;
         if scrolling {
             canvas.set_render_target(RenderTarget::Image(layer));
-            canvas.clear_rect(0, 0, w as u32, h as u32, Color::rgbaf(0.0, 0.0, 0.0, 0.0));
+            // In pixels: clear_rect ignores the canvas's 1080p scaling.
+            canvas.clear_rect(0, 0, canvas.width(), canvas.height(), Color::rgbaf(0.0, 0.0, 0.0, 0.0));
         }
 
         let paint = Paint::color(Color::white())
