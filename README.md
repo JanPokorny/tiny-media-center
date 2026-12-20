@@ -50,6 +50,17 @@ It also sets up a friend's box: the session runs as whoever owns the checkout
 with hostname `tv` gets the Steam Controller kernel, Steam Link and Dolphin
 pad config.
 
+### Immich (gaybox only)
+
+On the host `gaybox`, `./setup.sh system` also runs [Immich](https://immich.app)
+from [immich/docker-compose.yml](immich/docker-compose.yml) (the release file
+with a few marked changes): photos in `/media/Photos`, the database and the
+generated DB password in `/var/lib/immich`. It listens on loopback only and is
+published to the tailnet with `tailscale serve` (`https://gaybox.<tailnet>.ts.net`);
+point the phone app there. Rerunning setup pulls the newest v4 images. To
+upgrade to a new major, replace the compose file with the release's and redo
+the marked changes.
+
 ## configure
 
 Optional, at `~/.config/tiny-media-center/config.toml`: OpenSubtitles

@@ -81,6 +81,18 @@ system() {
     printf '[commands]\napply_updates = yes\nupgrade_type = default\nreboot = never\n' > /etc/dnf/automatic.conf
     systemctl enable --now dnf5-automatic.timer
 
+    if [[ $(hostname) == gaybox ]]; then
+        echo "== immich (Docker Compose, reachable only through tailscale serve)"
+        dnf install -y moby-engine docker-compose
+        systemctl enable --now docker
+        install -d -m 700 /var/lib/immich
+        install -d /var/lib/immich/cache /media/Photos
+        [[ -e /var/lib/immich/secret.env ]] || echo "DB_PASSWORD=$(openssl rand -hex 24)" | install -m 600 /dev/stdin /var/lib/immich/secret.env
+        docker compose -f "$repo_dir/immich/docker-compose.yml" --env-file "$repo_dir/immich/.env" \
+            --env-file /var/lib/immich/secret.env up -d --pull always --remove-orphans
+        tailscale serve --bg --https=443 http://127.0.0.1:2283
+    fi
+
     echo "== session unit (a copy: SELinux rejects units labelled user_home_t)"
     sed "s|^User=tv\$|User=$user|; s|/home/tv/|$home/|" "$repo_dir/session/tmc-session.service" > /etc/systemd/system/tmc-session.service
     restorecon -F /etc/systemd/system/tmc-session.service
