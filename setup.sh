@@ -3,14 +3,19 @@
 # checkout; rerunnable. Everything that configures the box lives in this repo.
 #   ./setup.sh [system|user|all]
 # system: packages, GNOME removal, session unit, updates; needs root (sudo
-#         is called). user: the tv user's config, mise and the pinned
-#         toolchain; run as tv (as root it switches to tv). Default: both.
+#         is called). user: the session user's config, mise and the pinned
+#         toolchain; run as that user (as root it switches). Default: both.
+# The session user is the checkout's owner. The author's box (hostname tv)
+# also gets Steam Controller, Steam Link and Paseo bits; other boxes don't.
 # Never restarts sshd, the network, the user manager or tmc-session, never
 # reboots: a replaced unit or conf applies at the next boot.
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "$0")" && pwd)
 media=${MEDIA_DIR:-/media}
+user=$(stat -c %U "$repo_dir")
+home=$(getent passwd "$user" | cut -d: -f6)
+tv_box=$([[ $(hostname) == tv ]] && echo 1 || true)
 
 system() {
     command -v dnf >/dev/null || { echo "dnf not found; this script assumes Fedora" >&2; exit 1; }
@@ -29,23 +34,21 @@ system() {
         echo "    preflight OK: dnf $*"
     }
 
-    echo "== linger for tv (user manager, and Paseo with it, starts at boot)"
-    loginctl enable-linger tv
+    echo "== linger for $user (user manager, and Paseo with it, starts at boot)"
+    loginctl enable-linger "$user"
 
     echo "== installing packages"
     # libmpv and SDL3 headers (by pkg-config capability, so the package names
     # can't drift), gcc/curl for mise; mpv-libs (libmpv.so.2, the embedded
     # player); pactl and bluetoothctl for the audio menu; X, compositor and
     # xauth/xinit/setpriv for session/start-x; wol and flatpak for the /media
-    # launchers; nmtui for network setup from the Terminal; dnf5 automatic updates;
-    # podman and its init (catatonit) for the claw user's OpenClaw gateway.
+    # launchers; nmtui for network setup from the Terminal; dnf5 automatic updates.
     dnf install -y \
         gcc git-core make pkgconf-pkg-config curl \
         'pkgconfig(mpv)' 'pkgconfig(sdl3)' \
         mpv-libs pulseaudio-utils bluez \
         xorg-x11-server-Xorg xorg-x11-drv-libinput xorg-x11-xinit xorg-x11-xauth xrdb xprop picom \
-        wol flatpak firefox NetworkManager-tui dnf5-plugin-automatic \
-        podman catatonit
+        wol flatpak firefox NetworkManager-tui dnf5-plugin-automatic
     # Ghostty (Terminal launcher) isn't in Fedora; the Copr its docs point to.
     dnf copr enable -y scottames/ghostty
     dnf install -y ghostty
@@ -57,11 +60,11 @@ system() {
     # Fedora's autoremove would otherwise take pactl (pulled in as a dependency elsewhere).
     dnf mark user pulseaudio-utils
 
-    echo "== kernel 7.3+ (hid-steam drives the 2026 Steam Controller)"
     # Fedora 44 still ships 7.2; the Fedora kernel team's vanilla Copr has 7.3.
     # Remove this block once Fedora's own kernel is 7.3+ (then `dnf copr disable`).
     newest=$(rpm -q --qf '%{VERSION}\n' kernel-core | sort -V | tail -1)
-    if [[ $(printf '%s\n' 7.3 "$newest" | sort -V | head -1) != 7.3 ]]; then
+    if [[ $tv_box && $(printf '%s\n' 7.3 "$newest" | sort -V | head -1) != 7.3 ]]; then
+        echo "== kernel 7.3+ (hid-steam drives the 2026 Steam Controller)"
         dnf copr enable -y @kernel-vanilla/stable
         dnf upgrade -y --refresh 'kernel*'
         echo "   new kernel installed; reboot to use it"
@@ -69,7 +72,7 @@ system() {
 
     echo "== flatpaks"
     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    flatpak install --system -y flathub com.valvesoftware.SteamLink rocks.shy.VacuumTube
+    flatpak install --system -y flathub rocks.shy.VacuumTube ${tv_box:+com.valvesoftware.SteamLink}
     # Extension Manager is useless without GNOME Shell.
     flatpak uninstall -y --noninteractive com.mattjakeman.ExtensionManager 2>/dev/null || true
     flatpak uninstall -y --noninteractive --unused
@@ -78,38 +81,8 @@ system() {
     printf '[commands]\napply_updates = yes\nupgrade_type = default\nreboot = never\n' > /etc/dnf/automatic.conf
     systemctl enable --now dnf5-automatic.timer
 
-    echo "== openclaw (rootless Podman as claw, reachable only through tailscale serve)"
-    id claw >/dev/null 2>&1 || useradd -m -s /sbin/nologin claw
-    claw_uid=$(id -u claw)
-    grep -q '^claw:' /etc/subuid /etc/subgid || { echo "claw has no subuid/subgid range" >&2; exit 1; }
-    loginctl enable-linger claw
-    systemctl start user@$claw_uid.service
-    # Keeps the gateway from starving the TV.
-    install -d /etc/systemd/system/user-$claw_uid.slice.d
-    printf '[Slice]\nCPUWeight=20\nIOWeight=20\nMemoryHigh=2G\nMemoryMax=2560M\n' > /etc/systemd/system/user-$claw_uid.slice.d/50-limits.conf
-    systemctl daemon-reload
-    # Origins and trusted proxies for tailscale serve: Podman's pasta shows the
-    # proxy to the container as the host's LAN address, hence the private ranges.
-    tailnet_name=$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
-    install -d -m 700 -o claw -g claw ~claw/.openclaw
-    [[ -e ~claw/.openclaw/openclaw.json ]] || jq -n --arg origin "https://$tailnet_name" \
-        '{gateway: {mode: "local", trustedProxies: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
-          controlUi: {allowedOrigins: [$origin, "http://127.0.0.1:18789"]}}}' \
-        | install -m 600 -o claw -g claw /dev/stdin ~claw/.openclaw/openclaw.json
-    [[ -e ~claw/.openclaw/.env ]] || echo "OPENCLAW_GATEWAY_TOKEN=$(openssl rand -hex 32)" \
-        | install -m 600 -o claw -g claw /dev/stdin ~claw/.openclaw/.env
-    # Rootless Quadlets in /etc: root-writable, so claw can't alter its own unit.
-    install -d /etc/containers/systemd/users/$claw_uid
-    install -m 644 "$repo_dir/claw/openclaw.container" /etc/containers/systemd/users/$claw_uid/openclaw.container
-    claw_env="XDG_RUNTIME_DIR=/run/user/$claw_uid"
-    runuser -u claw -- env "$claw_env" podman pull ghcr.io/openclaw/openclaw:latest-browser
-    systemctl --user -M claw@ daemon-reload
-    systemctl --user -M claw@ start openclaw.service
-    systemctl --user -M claw@ enable --now podman-auto-update.timer
-    tailscale serve --bg --https=443 http://127.0.0.1:18789
-
     echo "== session unit (a copy: SELinux rejects units labelled user_home_t)"
-    install -m 644 "$repo_dir/session/tmc-session.service" /etc/systemd/system/tmc-session.service
+    sed "s|^User=tv\$|User=$user|; s|/home/tv/|$home/|" "$repo_dir/session/tmc-session.service" > /etc/systemd/system/tmc-session.service
     restorecon -F /etc/systemd/system/tmc-session.service
     # Drop-in from an earlier one-off fix; the repo unit now has the same ExecStart.
     rm -rf /etc/systemd/system/tmc-session.service.d
@@ -174,9 +147,8 @@ system() {
     check "sshd enabled" '[[ $(systemctl is-enabled sshd) == enabled ]]'
     check "sshd active" 'systemctl is-active -q sshd'
     check "port 22 listening" "ss -tlnH | grep -q ':22 '"
-    check "linger tv" 'loginctl show-user tv -p Linger | grep -q =yes'
-    check "openclaw active" 'systemctl --user -M claw@ is-active -q openclaw'
-    check "pitchfork (Paseo) active" 'systemctl --user -M tv@ is-active -q pitchfork'
+    check "linger $user" 'loginctl show-user "$user" -p Linger | grep -q =yes'
+    [[ $tv_box ]] && check "pitchfork (Paseo) active" 'systemctl --user -M tv@ is-active -q pitchfork'
     check "tmc-session enabled" '[[ $(systemctl is-enabled tmc-session.service) == enabled ]]'
     check "default target graphical" '[[ $(systemctl get-default) == graphical.target ]]'
     check "gdm gone" '! rpm -q gdm >/dev/null'
@@ -193,14 +165,14 @@ user() {
     mkdir -p "$cfg/wireplumber/wireplumber.conf.d" "$cfg/systemd/user"
     ln -sfn "$repo_dir"/session/wireplumber/*.conf "$cfg/wireplumber/wireplumber.conf.d/"
     # Launchers and launcher folders (e.g. Utility) are links into the repo.
-    for f in "$repo_dir"/session/media/*; do ln -sfn "$f" "$media/"; done
+    for f in "$repo_dir"/session/media/*; do
+        if [[ $tv_box || $f != *"/Steam Link.sh" ]]; then ln -sfn "$f" "$media/"; fi
+    done
     systemctl --user link "$repo_dir/session/steam-games.service" "$repo_dir/session/steam-games.path"
     systemctl --user enable --now steam-games.path
 
-    echo "== dolphin: GameCube pads (Steam Controller port 1, Xbox port 2)"
-    # A copy, not a link: Dolphin replaces the file when it saves.
+    echo "== dolphin"
     mkdir -p "$cfg/dolphin-emu"
-    cmp -s "$repo_dir/session/dolphin/GCPadNew.ini" "$cfg/dolphin-emu/GCPadNew.ini" || cp "$repo_dir/session/dolphin/GCPadNew.ini" "$cfg/dolphin-emu/GCPadNew.ini"
     # Set `key = value` in [section] of Dolphin.ini, adding the section/key if missing.
     dolphin_set() {
         local ini="$cfg/dolphin-emu/Dolphin.ini"
@@ -212,8 +184,13 @@ user() {
             sed -i "/^\[$1\]/a $2 = $3" "$ini"
         fi
     }
-    dolphin_set Core SIDevice0 6
-    dolphin_set Core SIDevice1 6
+    if [[ $tv_box ]]; then
+        # GameCube pads: Steam Controller port 1, Xbox port 2. A copy, not a
+        # link: Dolphin replaces the file when it saves.
+        cmp -s "$repo_dir/session/dolphin/GCPadNew.ini" "$cfg/dolphin-emu/GCPadNew.ini" || cp "$repo_dir/session/dolphin/GCPadNew.ini" "$cfg/dolphin-emu/GCPadNew.ini"
+        dolphin_set Core SIDevice0 6
+        dolphin_set Core SIDevice1 6
+    fi
     dolphin_set Core EnableCheats True
     # Games live in /media/Wii and subfolders (e.g. "Just Dance").
     dolphin_set General ISOPaths 1
@@ -255,7 +232,7 @@ user() {
 
 case ${1:-all} in
     system) if [ "$(id -u)" -eq 0 ]; then system; else exec sudo "$0" system; fi ;;
-    user) if [ "$(id -u)" -eq 0 ]; then exec runuser -u tv -- env HOME=/home/tv "$0" user; else user; fi ;;
+    user) if [ "$(id -u)" -eq 0 ]; then exec runuser -u "$user" -- env HOME="$home" "$0" user; else user; fi ;;
     all) "$0" system && "$0" user ;;
     *) echo "usage: $0 [system|user|all]" >&2; exit 1 ;;
 esac
