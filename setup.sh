@@ -73,6 +73,9 @@ system() {
     echo "== flatpaks"
     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     flatpak install --system -y flathub rocks.shy.VacuumTube info.cemu.Cemu ${tv_box:+com.valvesoftware.SteamLink}
+    # Cemu finds Wii Remotes held on 1+2 over raw L2CAP (like Dolphin, no pairing),
+    # which the sandbox blocks by default.
+    flatpak override --system --allow=bluetooth info.cemu.Cemu
     # Extension Manager is useless without GNOME Shell.
     flatpak uninstall -y --noninteractive com.mattjakeman.ExtensionManager 2>/dev/null || true
     flatpak uninstall -y --noninteractive --unused
