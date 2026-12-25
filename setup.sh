@@ -72,7 +72,7 @@ system() {
 
     echo "== flatpaks"
     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    flatpak install --system -y flathub rocks.shy.VacuumTube ${tv_box:+com.valvesoftware.SteamLink}
+    flatpak install --system -y flathub rocks.shy.VacuumTube info.cemu.Cemu ${tv_box:+com.valvesoftware.SteamLink}
     # Extension Manager is useless without GNOME Shell.
     flatpak uninstall -y --noninteractive com.mattjakeman.ExtensionManager 2>/dev/null || true
     flatpak uninstall -y --noninteractive --unused
@@ -209,6 +209,13 @@ user() {
     dolphin_set General ISOPaths 1
     dolphin_set General ISOPath0 /media/Wii
     dolphin_set General RecursiveISOPaths True
+
+    echo "== cemu"
+    # Wii U games live in /media/WiiU. Seeded only once: Cemu rewrites the whole
+    # file and fills in defaults for everything missing.
+    mkdir -p "$media/WiiU" "$HOME/.var/app/info.cemu.Cemu/config/Cemu"
+    [[ -e $HOME/.var/app/info.cemu.Cemu/config/Cemu/settings.xml ]] ||
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n    <GamePaths>\n        <Entry>%s/WiiU</Entry>\n    </GamePaths>\n</content>\n' "$media" > "$HOME/.var/app/info.cemu.Cemu/config/Cemu/settings.xml"
 
     echo "== blocking gnome-keyring's D-Bus activation (the package can't go, see system)"
     mkdir -p "$HOME/.local/share/dbus-1/services"
